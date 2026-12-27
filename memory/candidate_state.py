@@ -5,14 +5,17 @@ Read before every API call, updated after every evaluation.
 
 import os
 import json
-from config import CANDIDATE_STATE_FILE, STATE_FILES_DIR
+import uuid
+from config import CANDIDATE_STATE_FILE, STATE_FILES_DIR, session_file
+from interview.strategies import TRADEOFF_STRATEGIES, CONTRADICTION_STRATEGIES
 
 
 class CandidateState:
     """Manages the structured candidate state as both a .md file and in-memory dict."""
 
-    def __init__(self):
-        self.file_path = CANDIDATE_STATE_FILE
+    def __init__(self, session_id: str = None):
+        self.session_id = session_id or uuid.uuid4().hex[:8]
+        self.file_path = session_file(CANDIDATE_STATE_FILE, self.session_id)
         self._ensure_dir()
         # In-memory representation
         self.state = {
@@ -85,13 +88,11 @@ class CandidateState:
         self.state["progress"]["total_exchanges"] += 1
 
         # Track tradeoff probing
-        if probe_data.get("follow_up_strategy") == "forced_tradeoff":
-            comp["tradeoff_awareness"] = "probed_and_present" if probe_data.get("gap_diagnosis") == "no_gap" else "probed_and_absent"
-        elif probe_data.get("follow_up_strategy") == "probe_tradeoffs":
+        if probe_data.get("follow_up_strategy") in TRADEOFF_STRATEGIES:
             comp["tradeoff_awareness"] = "probed_and_present" if probe_data.get("gap_diagnosis") == "no_gap" else "probed_and_absent"
 
         # Track contradiction testing
-        if probe_data.get("follow_up_strategy") in ("contradiction_test", "adversarial_constraint"):
+        if probe_data.get("follow_up_strategy") in CONTRADICTION_STRATEGIES:
             comp["contradiction_tested"] = True
 
         # Track candidate claims
@@ -114,7 +115,12 @@ class CandidateState:
         elif comp["tradeoff_awareness"] == "probed_and_absent":
             tradeoffs = 0.0
 
-        comp["understanding_score"] = (0.35 * reasoning) + (0.35 * evidence) + (0.2 * adaptability) + (0.1 * tradeoffs)
+        # Score this probe, then average over every probe of the competency,
+        # so one strong final answer can't outweigh a run of weak ones.
+        probe_score = (0.35 * reasoning) + (0.35 * evidence) + (0.2 * adaptability) + (0.1 * tradeoffs)
+        probe_data["probe_score"] = round(probe_score, 3)
+        scores = [p.get("probe_score", probe_score) for p in comp["probe_history"]]
+        comp["understanding_score"] = round(sum(scores) / len(scores), 3)
 
         # ─── Probe Intensity Level (PIL) Escalation Loop ────────────
         a_status = probe_data.get("adaptability", "not_applicable")

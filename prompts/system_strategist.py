@@ -48,7 +48,7 @@ If the last two consecutive probes shared the EXACT SAME `dimension_probed` (e.g
 Return schema:
 {{
   "action": "follow_up" or "advance",
-  "exit_condition": null or "depth_reached" or "plateau_ceiling" or "diminishing_returns" or "candidate_strain" or "soft_cap_reached",
+  "exit_condition": null or "depth_reached" or "plateau_ceiling" or "diminishing_returns" or "candidate_strain" or "soft_cap_reached" or "budget_exhausted",
   "target_competency": "current competency name if follow_up, next competency name if advance",
   "follow_up_strategy": null or "constraint_injection" or "failure_mode_exploration" or "quantification_attack" or "tradeoff_forcing" or "contradiction_test" or "dimension_rotation",
   "cross_competency_note": null or "description of signal relevant to next competency",

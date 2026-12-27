@@ -5,13 +5,12 @@ Updated for adversarial strategies and contradiction requirements.
 """
 
 from memory.candidate_state import CandidateState
-
-# All valid strategies (including new adversarial ones)
-VALID_STRATEGIES = {
-    "redirect", "reframe", "probe_reasoning", "probe_evidence",
-    "break_textbook", "forced_tradeoff", "contradiction_test",
-    "adversarial_constraint", "extreme_scenario", "probe_tradeoffs",
-}
+from config import SOFT_CAP_PROBES
+from interview.strategies import (
+    VALID_STRATEGIES, DEFAULT_STRATEGY, FORCED_EXITS,
+    CONTRADICTION_TEST, QUANTIFICATION_ATTACK, TRADEOFF_FORCING,
+    FAILURE_MODE_EXPLORATION, CONSTRAINT_INJECTION,
+)
 
 
 def check_coherence(
@@ -73,64 +72,29 @@ def check_coherence(
         comp_data = state["competency_signals"].get(target, {})
         probe_history = comp_data.get("probe_history", [])
 
-        if strategy == "probe_reasoning":
-            for probe in probe_history:
-                if probe.get("causal_reasoning") == "sufficient":
-                    # Reasoning established → escalate to adversarial
-                    return {
-                        "is_coherent": False,
-                        "adjusted_decision": {
-                            **strategist_decision,
-                            "follow_up_strategy": "adversarial_constraint" if not comp_data.get("contradiction_tested") else "probe_evidence",
-                        },
-                        "adjustment_reason": "Causal reasoning already sufficient. Escalating to adversarial_constraint.",
-                    }
+        def _switch(next_strat: str, reason: str) -> dict:
+            return {
+                "is_coherent": False,
+                "adjusted_decision": {**strategist_decision, "follow_up_strategy": next_strat},
+                "adjustment_reason": reason,
+            }
 
-        elif strategy == "probe_evidence":
-            for probe in probe_history:
-                if probe.get("evidence_grounding") == "sufficient":
-                    # Evidence established → use contradiction or tradeoff
-                    if not comp_data.get("contradiction_tested"):
-                        next_strat = "contradiction_test"
-                    elif comp_data.get("tradeoff_awareness") == "not_probed":
-                        next_strat = "forced_tradeoff"
-                    else:
-                        next_strat = "break_textbook"
-                    return {
-                        "is_coherent": False,
-                        "adjusted_decision": {
-                            **strategist_decision,
-                            "follow_up_strategy": next_strat,
-                        },
-                        "adjustment_reason": f"Evidence grounding already established. Switching to {next_strat}.",
-                    }
-
-        elif strategy in ("probe_tradeoffs", "forced_tradeoff"):
-            if comp_data.get("tradeoff_awareness") != "not_probed":
+        if strategy == QUANTIFICATION_ATTACK:
+            if any(p.get("evidence_grounding") == "sufficient" for p in probe_history):
                 if not comp_data.get("contradiction_tested"):
-                    next_strat = "contradiction_test"
-                else:
-                    next_strat = "break_textbook"
-                return {
-                    "is_coherent": False,
-                    "adjusted_decision": {
-                        **strategist_decision,
-                        "follow_up_strategy": next_strat,
-                    },
-                    "adjustment_reason": f"Tradeoffs already probed. Switching to {next_strat}.",
-                }
+                    return _switch(CONTRADICTION_TEST, "Evidence already grounded. Switching to contradiction_test.")
+                if comp_data.get("tradeoff_awareness") == "not_probed":
+                    return _switch(TRADEOFF_FORCING, "Evidence already grounded. Switching to tradeoff_forcing.")
+                return _switch(FAILURE_MODE_EXPLORATION, "Evidence already grounded. Switching to failure_mode_exploration.")
 
-        elif strategy == "contradiction_test":
+        elif strategy == TRADEOFF_FORCING:
+            if comp_data.get("tradeoff_awareness") != "not_probed":
+                next_strat = CONTRADICTION_TEST if not comp_data.get("contradiction_tested") else FAILURE_MODE_EXPLORATION
+                return _switch(next_strat, f"Trade-offs already probed. Switching to {next_strat}.")
+
+        elif strategy == CONTRADICTION_TEST:
             if comp_data.get("contradiction_tested"):
-                # Already tested contradiction — use another adversarial strategy
-                return {
-                    "is_coherent": False,
-                    "adjusted_decision": {
-                        **strategist_decision,
-                        "follow_up_strategy": "extreme_scenario",
-                    },
-                    "adjustment_reason": "Contradiction already tested. Switching to extreme_scenario.",
-                }
+                return _switch(CONSTRAINT_INJECTION, "Contradiction already tested. Switching to constraint_injection.")
 
     # ─── Check 3: Strategy validity ────────────────────────────────
     if strategy and strategy not in VALID_STRATEGIES:
@@ -138,9 +102,9 @@ def check_coherence(
             "is_coherent": False,
             "adjusted_decision": {
                 **strategist_decision,
-                "follow_up_strategy": "probe_reasoning",
+                "follow_up_strategy": DEFAULT_STRATEGY,
             },
-            "adjustment_reason": f"Invalid strategy '{strategy}'. Falling back to probe_reasoning.",
+            "adjustment_reason": f"Invalid strategy '{strategy}'. Falling back to {DEFAULT_STRATEGY}.",
         }
 
     # ─── Check 4: Contradiction gate before advancing ──────────────
@@ -150,8 +114,8 @@ def check_coherence(
             comp_data = state["competency_signals"][current_comp]
             probes_done = comp_data.get("probes_completed", 0)
             if (not comp_data.get("contradiction_tested")
-                    and probes_done < 5
-                    and strategist_decision.get("exit_condition") != "budget_exhausted"):
+                    and probes_done < SOFT_CAP_PROBES
+                    and strategist_decision.get("exit_condition") not in FORCED_EXITS):
                 return {
                     "is_coherent": False,
                     "adjusted_decision": {
@@ -159,7 +123,7 @@ def check_coherence(
                         "action": "follow_up",
                         "exit_condition": None,
                         "target_competency": current_comp,
-                        "follow_up_strategy": "contradiction_test",
+                        "follow_up_strategy": CONTRADICTION_TEST,
                     },
                     "adjustment_reason": "Contradiction test required before advancing. Blocking exit.",
                 }

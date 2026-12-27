@@ -5,7 +5,11 @@ Handles mathematical novelty tracking, diminishing returns, and orthogonal dimen
 """
 
 import json
-from config import llm_call_json
+from config import llm_call_json, SOFT_CAP_PROBES, MAX_PROBES_PER_COMPETENCY
+from interview.strategies import (
+    CONSTRAINT_INJECTION, CONTRADICTION_TEST, QUANTIFICATION_ATTACK,
+    FAILURE_MODE_EXPLORATION, TRADEOFF_FORCING, DIMENSION_ROTATION,
+)
 from prompts.system_strategist import get_strategist_prompt
 from memory.candidate_state import CandidateState
 from memory.state_renderer import render_state_for_prompt
@@ -82,8 +86,10 @@ def decide_next(
                 local_exit = "diminishing_returns"
             elif consecutive_worse >= 2 or evaluation_result.get("struggle_detected", False):
                 local_exit = "candidate_strain"
-            elif probes_done >= 5 and score >= 0.6:
+            elif probes_done >= SOFT_CAP_PROBES and score >= 0.6:
                 local_exit = "soft_cap_reached"
+            elif probes_done >= MAX_PROBES_PER_COMPETENCY:
+                local_exit = "budget_exhausted"  # hard cap, so a competency can't loop forever
                 
             # Overwhelming signal bypass
             if score > 0.85:
@@ -92,7 +98,7 @@ def decide_next(
     # If dimension rotation forced, bypass normal error strategy explicitly locally
     force_strategy_payload = None
     if force_dimension_switch and not local_exit:
-        force_strategy_payload = "dimension_rotation"
+        force_strategy_payload = DIMENSION_ROTATION
 
     # ─── LLM call for nuanced decision ─────────────────────────────
     state_content = render_state_for_prompt(candidate_state)
@@ -152,7 +158,7 @@ def decide_next(
         elif not contradiction_tested:
             result["action"] = "follow_up"
             result["exit_condition"] = None
-            result["follow_up_strategy"] = "contradiction_test"
+            result["follow_up_strategy"] = CONTRADICTION_TEST
             result["target_competency"] = current_comp
             result["coherence_note"] = "Contradiction test required before early advancing."
         elif local_plateau:
@@ -194,17 +200,17 @@ def _gap_to_strategy(gap: str, comp_data: dict, is_plateau: bool) -> str:
         return _get_plateau_strategy(comp_data.get("probe_history", []))
 
     mapping = {
-        "scope_drift": "constraint_injection",
-        "accuracy_low": "failure_mode_exploration",
-        "reasoning_absent": "quantification_attack",
-        "evidence_absent": "constraint_injection",
-        "textbook_pattern": "tradeoff_forcing",
+        "scope_drift": CONSTRAINT_INJECTION,
+        "accuracy_low": FAILURE_MODE_EXPLORATION,
+        "reasoning_absent": QUANTIFICATION_ATTACK,
+        "evidence_absent": CONSTRAINT_INJECTION,
+        "textbook_pattern": TRADEOFF_FORCING,
     }
     if gap == "no_gap":
         if not comp_data.get("contradiction_tested", False):
-            return "contradiction_test"
-        return "tradeoff_forcing"
-    return mapping.get(gap, "constraint_injection")
+            return CONTRADICTION_TEST
+        return TRADEOFF_FORCING
+    return mapping.get(gap, CONSTRAINT_INJECTION)
 
 
 def _get_plateau_strategy(probe_history: list) -> str:
@@ -212,10 +218,10 @@ def _get_plateau_strategy(probe_history: list) -> str:
     used = set()
     for p in probe_history:
         s = p.get("follow_up_strategy", "")
-        if s in ("contradiction_test", "failure_mode_exploration", "quantification_attack"):
+        if s in (CONTRADICTION_TEST, FAILURE_MODE_EXPLORATION, QUANTIFICATION_ATTACK):
             used.add(s)
 
-    for strategy in ["contradiction_test", "failure_mode_exploration", "quantification_attack"]:
+    for strategy in [CONTRADICTION_TEST, FAILURE_MODE_EXPLORATION, QUANTIFICATION_ATTACK]:
         if strategy not in used:
             return strategy
-    return "contradiction_test"
+    return CONTRADICTION_TEST

@@ -23,7 +23,7 @@ class InterviewController:
 
     def __init__(self):
         self.candidate_state = CandidateState()
-        self.interview_log = InterviewLog()
+        self.interview_log = InterviewLog(session_id=self.candidate_state.session_id)
         self.phase = "setup"  # setup → introduction → probing → complete
         self.exchange_count = 0
         self.intro_exchange_count = 0

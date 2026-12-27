@@ -5,14 +5,14 @@ Never edited, only appended to.
 
 import os
 from datetime import datetime
-from config import INTERVIEW_LOG_FILE, STATE_FILES_DIR
+from config import INTERVIEW_LOG_FILE, STATE_FILES_DIR, session_file
 
 
 class InterviewLog:
     """Manages the append-only interview transcript."""
 
-    def __init__(self):
-        self.file_path = INTERVIEW_LOG_FILE
+    def __init__(self, session_id: str = "default"):
+        self.file_path = session_file(INTERVIEW_LOG_FILE, session_id)
         self._ensure_dir()
 
     def _ensure_dir(self):

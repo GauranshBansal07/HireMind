@@ -27,7 +27,8 @@ RETRY_ATTEMPTS = 2         # Retry once on failure per key
 RETRY_DELAY_BASE = 2       # Exponential backoff base (seconds)
 
 # ─── Interview Constants ─────────────────────────────────────────────
-MAX_PROBES_PER_COMPETENCY = 4   # Including initial question (3 follow-ups max)
+SOFT_CAP_PROBES = 5             # After this many probes, advance once the score is >= 0.6
+MAX_PROBES_PER_COMPETENCY = 6   # Hard cap: always advance after this many probes
 MAX_INTRODUCTION_EXCHANGES = 2  # Maximum exchanges in introduction phase
 MIN_COMPETENCIES = 3
 MAX_COMPETENCIES = 5
@@ -36,6 +37,12 @@ MAX_COMPETENCIES = 5
 STATE_FILES_DIR = os.path.join(os.path.dirname(__file__), "state_files")
 CANDIDATE_STATE_FILE = os.path.join(STATE_FILES_DIR, "candidate_state.md")
 INTERVIEW_LOG_FILE = os.path.join(STATE_FILES_DIR, "interview_log.md")
+
+
+def session_file(base_path: str, session_id: str) -> str:
+    """Per-session copy of a state file, so concurrent interviews don't overwrite each other."""
+    root, ext = os.path.splitext(base_path)
+    return f"{root}_{session_id}{ext}"
 
 
 def _get_api_keys() -> list[str]:
